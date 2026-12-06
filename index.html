@@ -1,0 +1,1987 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>濱海天空步道與燈標 · WebGL 3D 實景建模</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #0d2b4e;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Noto Sans TC", "PingFang TC", sans-serif;
+      color: #f8fafc;
+      user-select: none;
+    }
+    #canvas-container {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      touch-action: none;
+    }
+
+    /* Minimal Top-Left Title Pill */
+    .title-pill {
+      position: fixed; top: 14px; left: 14px; z-index: 20;
+      display: flex; align-items: center; gap: 8px;
+      padding: 8px 14px;
+      background: rgba(10, 22, 38, 0.58);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 999px;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
+      pointer-events: auto;
+    }
+    .title-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: #facc15;
+      box-shadow: 0 0 8px #facc15;
+      flex-shrink: 0;
+    }
+    .title-text {
+      font-size: 13px; font-weight: 600; letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+    .title-sub {
+      font-size: 11px; color: rgba(226, 232, 240, 0.78);
+      border-left: 1px solid rgba(255,255,255,0.2);
+      padding-left: 8px;
+      white-space: nowrap;
+    }
+    @media (max-width: 520px) {
+      .title-sub { display: none; }
+      .title-pill { padding: 7px 12px; }
+    }
+
+    /* Top-Right Toggle Button (Panel Collapsed by Default) */
+    .panel-toggle {
+      position: fixed; top: 14px; right: 14px; z-index: 30;
+      display: flex; align-items: center; gap: 6px;
+      padding: 9px 14px;
+      background: rgba(10, 22, 38, 0.68);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 999px;
+      color: #f8fafc; font-size: 13px; font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
+      transition: background 0.2s, transform 0.15s;
+    }
+    .panel-toggle:hover { background: rgba(15, 35, 60, 0.85); }
+    .panel-toggle:active { transform: scale(0.96); }
+
+    /* Collapsible Control Panel */
+    .control-panel {
+      position: fixed; top: 58px; right: 14px; z-index: 25;
+      width: min(300px, calc(100vw - 28px));
+      max-height: calc(100vh - 76px);
+      overflow-y: auto;
+      padding: 14px;
+      background: rgba(10, 22, 38, 0.78);
+      backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 16px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+    .control-panel.collapsed {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-8px) scale(0.97);
+    }
+
+    .section-label {
+      font-size: 11px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.06em; color: #94a3b8;
+      margin: 10px 0 7px;
+    }
+    .section-label:first-child { margin-top: 0; }
+
+    .btn-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+    }
+    .btn-grid.single-col { grid-template-columns: 1fr; }
+    .btn-grid.three-col { grid-template-columns: repeat(3, 1fr); }
+
+    .ctrl-btn {
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.08);
+      color: #e2e8f0;
+      font-size: 12px; font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.16s ease;
+      display: flex; align-items: center; gap: 6px;
+    }
+    .ctrl-btn.center { justify-content: center; text-align: center; }
+    .ctrl-btn:hover { background: rgba(255, 255, 255, 0.16); }
+    .ctrl-btn.active {
+      background: rgba(56, 189, 248, 0.28);
+      border-color: rgba(56, 189, 248, 0.75);
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .toggle-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 7px 2px;
+      font-size: 12.5px; color: #e2e8f0;
+      cursor: pointer;
+    }
+    .toggle-row input {
+      accent-color: #38bdf8;
+      width: 16px; height: 16px; cursor: pointer;
+    }
+
+    .hint-box {
+      margin-top: 10px; padding-top: 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
+      font-size: 11px; line-height: 1.5; color: #94a3b8;
+    }
+
+    /* Quick Bottom Viewpoint Strip (Subtle, single line) */
+    .quick-bar {
+      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+      z-index: 20;
+      display: flex; align-items: center; gap: 6px;
+      padding: 5px;
+      background: rgba(10, 22, 38, 0.56);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 999px;
+      max-width: calc(100vw - 24px);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .quick-bar::-webkit-scrollbar { display: none; }
+    .quick-chip {
+      padding: 6px 12px; border-radius: 999px; border: none;
+      background: transparent; color: rgba(241, 245, 249, 0.84);
+      font-size: 12px; font-weight: 500; white-space: nowrap;
+      cursor: pointer; transition: all 0.18s;
+    }
+    .quick-chip:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+    .quick-chip.active {
+      background: rgba(56, 189, 248, 0.34);
+      color: #fff; font-weight: 600;
+    }
+
+    /* First-person Walk Mode Controls (only visible in Walk Mode) */
+    .walk-pad {
+      position: fixed; bottom: 64px; left: 16px; z-index: 22;
+      display: none;
+      grid-template-columns: repeat(3, 44px);
+      grid-template-rows: repeat(2, 44px);
+      gap: 6px;
+    }
+    .walk-pad.visible { display: grid; }
+    .walk-btn {
+      border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(10, 22, 38, 0.62);
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      color: #f8fafc; font-size: 16px; font-weight: 700;
+      border-radius: 12px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      touch-action: none;
+    }
+    .walk-btn:active, .walk-btn.pressed {
+      background: rgba(56, 189, 248, 0.45);
+      border-color: rgba(56, 189, 248, 0.85);
+    }
+    .walk-hint {
+      position: fixed; bottom: 64px; right: 16px; z-index: 22;
+      display: none;
+      padding: 8px 12px;
+      background: rgba(10, 22, 38, 0.62);
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 12px;
+      font-size: 11.5px; color: #e2e8f0;
+    }
+    .walk-hint.visible { display: block; }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- Minimal Title Pill -->
+  <div class="title-pill">
+    <span class="title-dot"></span>
+    <span class="title-text">濱海天空步道與燈標</span>
+    <span class="title-sub">WebGL 3D 實景建模</span>
+  </div>
+
+  <!-- Collapsed Toggle Button -->
+  <button id="panelToggle" class="panel-toggle" type="button" aria-expanded="false" aria-controls="controlPanel">
+    <span>⚙️ 控制</span>
+  </button>
+
+  <!-- Collapsible Control Panel (Collapsed on Load) -->
+  <aside id="controlPanel" class="control-panel collapsed" aria-label="3D 場景控制面板">
+    <div class="section-label">攝影機視角 (對應照片)</div>
+    <div class="btn-grid single-col" id="viewButtons">
+      <button class="ctrl-btn active" data-view="photo1" type="button">📷 照片 1：步道弧線近景</button>
+      <button class="ctrl-btn" data-view="photo2" type="button">🗼 照片 2：黑黃燈標特寫</button>
+      <button class="ctrl-btn" data-view="photo3" type="button">🌊 照片 3：港灣全景構圖</button>
+      <button class="ctrl-btn" data-view="walk" type="button">🚶 步道漫步（第一人稱）</button>
+      <button class="ctrl-btn" data-view="ship" type="button">🚢 藍色作業船特寫</button>
+      <button class="ctrl-btn" data-view="aerial" type="button">🦅 空拍鳥瞰全區</button>
+      <button class="ctrl-btn" data-view="under" type="button">🔩 橋墩 V 型斜撐結構</button>
+    </div>
+
+    <div class="section-label">海鷗飛翔與觀察情境</div>
+    <div class="btn-grid" id="gullButtons">
+      <button class="ctrl-btn" data-view="gullFollow" type="button">🎥 海鷗跟拍</button>
+      <button class="ctrl-btn" data-view="gullEye" type="button">👁️ 海鷗視角</button>
+    </div>
+
+    <div class="section-label">光影與時段</div>
+    <div class="btn-grid three-col" id="timeButtons">
+      <button class="ctrl-btn center active" data-time="day" type="button">☀️ 正午</button>
+      <button class="ctrl-btn center" data-time="sunset" type="button">🌅 黃昏</button>
+      <button class="ctrl-btn center" data-time="night" type="button">🌙 夜景</button>
+    </div>
+
+    <div class="section-label">顯示與動態</div>
+    <label class="toggle-row">
+      <span>自動緩慢環繞</span>
+      <input type="checkbox" id="toggleAutoOrbit" />
+    </label>
+    <label class="toggle-row">
+      <span>海浪與船隻動態</span>
+      <input type="checkbox" id="toggleWaves" checked />
+    </label>
+    <label class="toggle-row">
+      <span>顯示海鷗飛翔與停留</span>
+      <input type="checkbox" id="toggleSeagull" checked />
+    </label>
+    <label class="toggle-row">
+      <span>顯示網格線框 (Wireframe)</span>
+      <input type="checkbox" id="toggleWireframe" />
+    </label>
+
+    <div class="hint-box">
+      🖱️ 左鍵拖曳旋轉 · 右鍵平移 · 滾輪縮放<br />
+      📱 單指旋轉 · 雙指捏合縮放與平移
+    </div>
+  </aside>
+
+  <!-- Walk Mode Touch Pad -->
+  <div class="walk-pad" id="walkPad">
+    <div></div>
+    <button class="walk-btn" data-move="fwd" type="button" aria-label="前進">▲</button>
+    <div></div>
+    <button class="walk-btn" data-move="left" type="button" aria-label="左移">◀</button>
+    <button class="walk-btn" data-move="back" type="button" aria-label="後退">▼</button>
+    <button class="walk-btn" data-move="right" type="button" aria-label="右移">▶</button>
+  </div>
+  <div class="walk-hint" id="walkHint">拖曳環顧 · WASD / 方向鍵行走</div>
+
+  <!-- Subtle Quick Viewpoint Bar -->
+  <div class="quick-bar" id="quickBar">
+    <button class="quick-chip active" data-view="photo1" type="button">📷 步道近景</button>
+    <button class="quick-chip" data-view="walk" type="button">🚶 漫步</button>
+    <button class="quick-chip" data-view="gullFollow" type="button">🕊️ 海鷗跟拍</button>
+    <button class="quick-chip" data-view="gullEye" type="button">👁️ 海鷗視角</button>
+    <button class="quick-chip" data-view="photo2" type="button">🗼 燈標特寫</button>
+    <button class="quick-chip" data-view="ship" type="button">🚢 作業船</button>
+    <button class="quick-chip" data-view="photo3" type="button">🌊 全景</button>
+    <button class="quick-chip" data-view="aerial" type="button">🦅 鳥瞰</button>
+    <button class="quick-chip" data-view="under" type="button">🔩 橋墩</button>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================
+      // 1. Procedural Texture Generators (No external image files)
+      // =========================================================
+      function makeWoodDeckTexture() {
+        const c = document.createElement('canvas');
+        c.width = 512; c.height = 512;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#4e463f';
+        ctx.fillRect(0, 0, 512, 512);
+        const planks = 16;
+        const ph = 512 / planks;
+        for (let i = 0; i < planks; i++) {
+          const v = (i * 37) % 19 - 9;
+          const r = 92 + v, g = 82 + v, b = 74 + v;
+          ctx.fillStyle = `rgb(${r},${g},${b})`;
+          ctx.fillRect(0, i * ph + 2, 512, ph - 3);
+          // Subtle wood grain
+          ctx.strokeStyle = 'rgba(30,24,20,0.16)';
+          ctx.lineWidth = 1;
+          for (let j = 0; j < 4; j++) {
+            const y = i * ph + 5 + j * (ph / 5);
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.bezierCurveTo(160, y + (j % 2 ? 2 : -2), 340, y - (j % 2 ? 2 : -2), 512, y);
+            ctx.stroke();
+          }
+          // Plank gap
+          ctx.fillStyle = '#231f1c';
+          ctx.fillRect(0, i * ph, 512, 2.2);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(3, 14);
+        tex.anisotropy = 8;
+        return tex;
+      }
+
+      function makeWeatheredConcreteTexture(withRust) {
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 512;
+        const ctx = c.getContext('2d');
+        const grad = ctx.createLinearGradient(0, 0, 0, 512);
+        grad.addColorStop(0, '#dedbd2');
+        grad.addColorStop(0.65, '#c7c2b6');
+        grad.addColorStop(0.84, '#8d8779');
+        grad.addColorStop(0.92, '#4a4d3a');
+        grad.addColorStop(1, '#2a2e22');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 256, 512);
+
+        // Concrete speckle
+        for (let i = 0; i < 1200; i++) {
+          const x = (i * 73) % 256;
+          const y = (i * 137) % 512;
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)';
+          ctx.fillRect(x, y, 2, 2);
+        }
+
+        if (withRust) {
+          // Rust streaks matching Photo 1 & 3 strut joints
+          for (let s = 0; s < 10; s++) {
+            const sx = 18 + s * 23;
+            const rg = ctx.createLinearGradient(sx, 20, sx, 260);
+            rg.addColorStop(0, 'rgba(138, 72, 28, 0.65)');
+            rg.addColorStop(0.4, 'rgba(155, 84, 34, 0.35)');
+            rg.addColorStop(1, 'rgba(138, 72, 28, 0)');
+            ctx.fillStyle = rg;
+            ctx.fillRect(sx - 4, 20, 8 + (s % 3) * 3, 240);
+          }
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        return tex;
+      }
+
+      function makeWarningSignTexture() {
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 192;
+        const ctx = c.getContext('2d');
+        // Brushed metallic-white oval background with subtle sky gradient
+        const grad = ctx.createLinearGradient(0, 0, 0, 192);
+        grad.addColorStop(0, '#d8e3ee');
+        grad.addColorStop(0.55, '#eef3f8');
+        grad.addColorStop(1, '#4b86c5');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 256, 192);
+
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 8;
+        ctx.strokeRect(4, 4, 248, 184);
+
+        ctx.fillStyle = '#334155';
+        ctx.font = 'bold 20px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('기대거나 올라가지 마세요', 128, 56);
+
+        ctx.fillStyle = '#dc2626';
+        ctx.font = 'bold 42px sans-serif';
+        ctx.fillText('추락주의', 128, 114);
+
+        ctx.fillStyle = '#1e293b';
+        ctx.font = '600 14px sans-serif';
+        ctx.fillText('CAUTION · FALLING', 128, 148);
+
+        const tex = new THREE.CanvasTexture(c);
+        return tex;
+      }
+
+      function makeOceanNormalTexture() {
+        const c = document.createElement('canvas');
+        c.width = 512; c.height = 512;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = 'rgb(128,128,255)';
+        ctx.fillRect(0, 0, 512, 512);
+        for (let y = 0; y < 512; y += 2) {
+          for (let x = 0; x < 512; x += 2) {
+            const nx = Math.sin(x * 0.09 + Math.cos(y * 0.06) * 2.1) * 28 + Math.cos(x * 0.21 - y * 0.11) * 14;
+            const ny = Math.cos(y * 0.08 + Math.sin(x * 0.07) * 2.0) * 28 + Math.sin(y * 0.19 + x * 0.08) * 14;
+            ctx.fillStyle = `rgb(${128 + nx | 0}, ${128 + ny | 0}, 240)`;
+            ctx.fillRect(x, y, 2, 2);
+          }
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(28, 28);
+        return tex;
+      }
+
+      function makeMountainTexture() {
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#254432';
+        ctx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 2400; i++) {
+          const x = (i * 53) % 256;
+          const y = (i * 97) % 256;
+          const cols = ['#1e3829', '#2b4f3a', '#345c40', '#203c2c', '#3d5e42'];
+          ctx.fillStyle = cols[i % cols.length];
+          ctx.beginPath();
+          ctx.arc(x, y, 2 + (i % 4), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(6, 6);
+        return tex;
+      }
+
+      // =========================================================
+      // 2. Scene, Renderer, Camera & Lighting
+      // =========================================================
+      const container = document.getElementById('canvas-container');
+      const scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(0x7fb2e5, 0.0022);
+
+      const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.2, 900);
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      container.appendChild(renderer.domElement);
+
+      // Sky Dome
+      const skyGeo = new THREE.SphereGeometry(480, 32, 20);
+      const skyMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        uniforms: {
+          topColor: { value: new THREE.Color(0x1655b0) },
+          midColor: { value: new THREE.Color(0x3f84d4) },
+          bottomColor: { value: new THREE.Color(0x8ec2ed) }
+        },
+        vertexShader: `
+          varying vec3 vWorldPosition;
+          void main() {
+            vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+            vWorldPosition = worldPosition.xyz;
+            gl_Position = projectionMatrix * viewMatrix * worldPosition;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 topColor;
+          uniform vec3 midColor;
+          uniform vec3 bottomColor;
+          varying vec3 vWorldPosition;
+          void main() {
+            float h = normalize(vWorldPosition).y;
+            vec3 col = mix(bottomColor, midColor, smoothstep(0.0, 0.28, max(h, 0.0)));
+            col = mix(col, topColor, smoothstep(0.28, 0.85, max(h, 0.0)));
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `
+      });
+      const skyDome = new THREE.Mesh(skyGeo, skyMat);
+      scene.add(skyDome);
+
+      // Lights
+      const hemiLight = new THREE.HemisphereLight(0xa8d4ff, 0x0b4b75, 0.78);
+      scene.add(hemiLight);
+
+      const sunLight = new THREE.DirectionalLight(0xfff8ea, 1.45);
+      sunLight.position.set(45, 72, 36);
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.width = 2048;
+      sunLight.shadow.mapSize.height = 2048;
+      sunLight.shadow.camera.near = 10;
+      sunLight.shadow.camera.far = 220;
+      const d = 48;
+      sunLight.shadow.camera.left = -d;
+      sunLight.shadow.camera.right = d;
+      sunLight.shadow.camera.top = d;
+      sunLight.shadow.camera.bottom = -d;
+      sunLight.shadow.bias = -0.0005;
+      scene.add(sunLight);
+
+      // Track materials for wireframe toggle
+      const toggleableMaterials = [];
+      function regMat(mat) {
+        toggleableMaterials.push(mat);
+        return mat;
+      }
+
+      // =========================================================
+      // 3. Ocean Surface & Foam Rings
+      // =========================================================
+      const oceanNormal = makeOceanNormalTexture();
+      const oceanGeo = new THREE.PlaneGeometry(800, 800, 96, 96);
+      oceanGeo.rotateX(-Math.PI / 2);
+      const oceanBasePos = oceanGeo.attributes.position.array.slice();
+      const oceanMat = regMat(new THREE.MeshStandardMaterial({
+        color: 0x075c92,
+        roughness: 0.22,
+        metalness: 0.18,
+        normalMap: oceanNormal,
+        normalScale: new THREE.Vector2(0.55, 0.55)
+      }));
+      const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+      oceanMesh.receiveShadow = true;
+      scene.add(oceanMesh);
+
+      function createFoamRing(x, z, innerR, outerR) {
+        const geo = new THREE.RingGeometry(innerR, outerR, 40);
+        geo.rotateX(-Math.PI / 2);
+        const mat = new THREE.MeshBasicMaterial({
+          color: 0xe6f4ff,
+          transparent: true,
+          opacity: 0.42,
+          side: THREE.DoubleSide
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(x, 0.08, z);
+        scene.add(mesh);
+        return mesh;
+      }
+
+      // =========================================================
+      // 4. Curved Skywalk Pier & Cantilevered Observation Deck
+      // =========================================================
+      const skywalkGroup = new THREE.Group();
+      scene.add(skywalkGroup);
+
+      const whiteSteelMat = regMat(new THREE.MeshStandardMaterial({
+        color: 0xf4f7fb,
+        roughness: 0.28,
+        metalness: 0.22
+      }));
+      const rustedStrutMat = regMat(new THREE.MeshStandardMaterial({
+        map: makeWeatheredConcreteTexture(true),
+        roughness: 0.72,
+        metalness: 0.12
+      }));
+      const concretePierMat = regMat(new THREE.MeshStandardMaterial({
+        map: makeWeatheredConcreteTexture(false),
+        roughness: 0.88,
+        metalness: 0.04
+      }));
+      const woodDeckMat = regMat(new THREE.MeshStandardMaterial({
+        map: makeWoodDeckTexture(),
+        roughness: 0.82,
+        metalness: 0.05,
+        side: THREE.DoubleSide
+      }));
+
+      // S-curve path from shore (-24, 24) to observation platform center (0, 0)
+      const deckY = 6.2;
+      const bridgeCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-24, deckY, 26),
+        new THREE.Vector3(-18, deckY, 17),
+        new THREE.Vector3(-12, deckY, 10),
+        new THREE.Vector3(-7.5, deckY, 5.2),
+        new THREE.Vector3(-3.2, deckY, 2.2)
+      ]);
+
+      // Build curved bridge deck & white edge beams
+      const bridgeSegs = 44;
+      const bridgeHalfW = 1.65;
+      const bridgePoints = bridgeCurve.getPoints(bridgeSegs);
+
+      // Ribbon geometry for curved wooden deck
+      function buildCurvedBridge() {
+        const positions = [];
+        const uvs = [];
+        const indices = [];
+        const leftEdgePts = [];
+        const rightEdgePts = [];
+
+        for (let i = 0; i <= bridgeSegs; i++) {
+          const t = i / bridgeSegs;
+          const p = bridgeCurve.getPoint(t);
+          const tan = bridgeCurve.getTangent(t).normalize();
+          const normal = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+
+          const l = p.clone().addScaledVector(normal, bridgeHalfW);
+          const r = p.clone().addScaledVector(normal, -bridgeHalfW);
+          leftEdgePts.push(l);
+          rightEdgePts.push(r);
+
+          positions.push(l.x, l.y + 0.04, l.z);
+          positions.push(r.x, r.y + 0.04, r.z);
+          uvs.push(0, t * 6, 1, t * 6);
+
+          if (i < bridgeSegs) {
+            const a = i * 2, b = i * 2 + 1, c = (i + 1) * 2, d = (i + 1) * 2 + 1;
+            // CCW when viewed from above (+Y)
+            indices.push(a, c, b, b, c, d);
+          }
+        }
+        const deckGeo = new THREE.BufferGeometry();
+        deckGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        deckGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        deckGeo.setIndex(indices);
+        deckGeo.computeVertexNormals();
+        const deckMesh = new THREE.Mesh(deckGeo, woodDeckMat);
+        deckMesh.receiveShadow = true;
+        deckMesh.castShadow = true;
+        skywalkGroup.add(deckMesh);
+
+        // Solid white structural underside plate beneath the wooden walkway
+        const underPositions = positions.map((val, idx) => (idx % 3 === 1 ? val - 0.22 : val));
+        const underGeo = new THREE.BufferGeometry();
+        underGeo.setAttribute('position', new THREE.Float32BufferAttribute(underPositions, 3));
+        underGeo.setIndex(indices.slice().reverse());
+        underGeo.computeVertexNormals();
+        const underMat = regMat(new THREE.MeshStandardMaterial({
+          color: 0xe2e8f0, roughness: 0.45, metalness: 0.2, side: THREE.DoubleSide
+        }));
+        const underMesh = new THREE.Mesh(underGeo, underMat);
+        underMesh.castShadow = true;
+        underMesh.receiveShadow = true;
+        skywalkGroup.add(underMesh);
+
+        // White fascia side beams along bridge
+        [leftEdgePts, rightEdgePts].forEach((pts) => {
+          const edgeCurve = new THREE.CatmullRomCurve3(pts.map(v => new THREE.Vector3(v.x, deckY - 0.16, v.z)));
+          const fasciaGeo = new THREE.TubeGeometry(edgeCurve, 44, 0.22, 10, false);
+          const fascia = new THREE.Mesh(fasciaGeo, whiteSteelMat);
+          fascia.castShadow = true;
+          fascia.receiveShadow = true;
+          skywalkGroup.add(fascia);
+        });
+
+        // Curved white railings along both sides of the bridge
+        const railHeights = [0.32, 0.62, 0.92, 1.24];
+        const bridgeRailEnds = [[], []];
+        [leftEdgePts, rightEdgePts].forEach((pts, sideIdx) => {
+          const outDirSign = sideIdx === 0 ? 1 : -1;
+          railHeights.forEach((rh, rIdx) => {
+            const railPts = pts.map((v, i) => {
+              const t = i / bridgeSegs;
+              const tan = bridgeCurve.getTangent(t).normalize();
+              const outN = new THREE.Vector3(-tan.z, 0, tan.x).multiplyScalar(outDirSign);
+              // Top rail flares slightly outward like Photo 1
+              const flare = rIdx === 3 ? 0.16 : (rIdx === 2 ? 0.12 : 0.06);
+              return new THREE.Vector3(v.x, deckY + rh, v.z).addScaledVector(outN, flare);
+            });
+            bridgeRailEnds[sideIdx][rIdx] = railPts[railPts.length - 1].clone();
+            const rCurve = new THREE.CatmullRomCurve3(railPts);
+            const radius = rIdx === 3 ? 0.065 : 0.026;
+            const rMesh = new THREE.Mesh(new THREE.TubeGeometry(rCurve, 44, radius, 8, false), whiteSteelMat);
+            rMesh.castShadow = true;
+            skywalkGroup.add(rMesh);
+          });
+
+          // Curved C-shaped stanchion ribs along bridge
+          for (let i = 0; i <= bridgeSegs; i += 3) {
+            const t = i / bridgeSegs;
+            const v = pts[i];
+            const tan = bridgeCurve.getTangent(t).normalize();
+            const outN = new THREE.Vector3(-tan.z, 0, tan.x).multiplyScalar(outDirSign);
+            const ribCurve = new THREE.CatmullRomCurve3([
+              new THREE.Vector3(v.x, deckY - 0.1, v.z),
+              new THREE.Vector3(v.x, deckY + 0.55, v.z).addScaledVector(outN, 0.22),
+              new THREE.Vector3(v.x, deckY + 1.24, v.z).addScaledVector(outN, 0.16)
+            ]);
+            const rib = new THREE.Mesh(new THREE.TubeGeometry(ribCurve, 8, 0.032, 6, false), whiteSteelMat);
+            rib.castShadow = true;
+            skywalkGroup.add(rib);
+          }
+        });
+        return {
+          leftEnd: leftEdgePts[leftEdgePts.length - 1].clone(),
+          rightEnd: rightEdgePts[rightEdgePts.length - 1].clone(),
+          bridgeRailEnds
+        };
+      }
+      const bridgeInfo = buildCurvedBridge();
+
+      // Foreground "추락주의" Warning Sign on the right-side bridge railing (Photo 1)
+      const signPos = bridgeCurve.getPoint(0.28);
+      const signTan = bridgeCurve.getTangent(0.28).normalize();
+      const signOut = new THREE.Vector3(-signTan.z, 0, signTan.x).multiplyScalar(-1);
+      const signGroup = new THREE.Group();
+      signGroup.position.set(signPos.x, deckY + 0.72, signPos.z)
+        .addScaledVector(signOut, bridgeHalfW + 0.14);
+      signGroup.lookAt(
+        signGroup.position.x + signOut.x,
+        signGroup.position.y,
+        signGroup.position.z + signOut.z
+      );
+      const signTex = makeWarningSignTexture();
+      const signFaceMat = regMat(new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.3, metalness: 0.35 }));
+      const signFront = new THREE.Mesh(new THREE.CircleGeometry(0.42, 32), signFaceMat);
+      signFront.position.z = 0.018;
+      signFront.scale.set(1.15, 0.85, 1);
+      const signBack = new THREE.Mesh(new THREE.CircleGeometry(0.42, 32), signFaceMat);
+      signBack.position.z = -0.018;
+      signBack.rotation.y = Math.PI;
+      signBack.scale.set(1.15, 0.85, 1);
+      const signRim = new THREE.Mesh(
+        new THREE.TorusGeometry(0.42, 0.022, 10, 36),
+        regMat(new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.7 }))
+      );
+      signRim.scale.set(1.15, 0.85, 1);
+      signGroup.add(signFront, signBack, signRim);
+      skywalkGroup.add(signGroup);
+
+      // Circular / Teardrop Observation Deck Platform
+      const platformCenter = new THREE.Vector3(1.6, deckY, -0.6);
+      const platformRadius = 5.6;
+
+      // White cantilevered hull under-bowl + fascia rim
+      const platformBase = new THREE.Mesh(
+        new THREE.CylinderGeometry(platformRadius + 0.22, platformRadius - 0.35, 0.52, 48),
+        whiteSteelMat
+      );
+      platformBase.position.set(platformCenter.x, deckY - 0.24, platformCenter.z);
+      platformBase.castShadow = true;
+      platformBase.receiveShadow = true;
+      skywalkGroup.add(platformBase);
+
+      // Rounded outer lip
+      const platformRim = new THREE.Mesh(
+        new THREE.TorusGeometry(platformRadius + 0.05, 0.22, 12, 56),
+        whiteSteelMat
+      );
+      platformRim.rotation.x = Math.PI / 2;
+      platformRim.position.set(platformCenter.x, deckY - 0.08, platformCenter.z);
+      skywalkGroup.add(platformRim);
+
+      // Wooden deck top on platform
+      const platformWood = new THREE.Mesh(
+        new THREE.CylinderGeometry(platformRadius - 0.05, platformRadius - 0.05, 0.08, 48),
+        woodDeckMat
+      );
+      platformWood.position.set(platformCenter.x, deckY + 0.04, platformCenter.z);
+      platformWood.receiveShadow = true;
+      skywalkGroup.add(platformWood);
+
+      // Platform perimeter railings seamlessly aligned to bridge entrance endpoints
+      const aLeft = Math.atan2(bridgeInfo.leftEnd.z - platformCenter.z, bridgeInfo.leftEnd.x - platformCenter.x);
+      const aRight = Math.atan2(bridgeInfo.rightEnd.z - platformCenter.z, bridgeInfo.rightEnd.x - platformCenter.x);
+      const gapAngleStart = Math.min(aLeft, aRight);
+      const gapAngleEnd = Math.max(aLeft, aRight);
+      const startSideIdx = (aRight >= aLeft) ? 1 : 0;
+      const endSideIdx = 1 - startSideIdx;
+
+      const railSegs = 54;
+      const platRailPts = [];
+      for (let i = 0; i <= railSegs; i++) {
+        const a = gapAngleEnd + (i / railSegs) * (Math.PI * 2 - (gapAngleEnd - gapAngleStart));
+        platRailPts.push(a);
+      }
+      [0.32, 0.62, 0.92, 1.24].forEach((rh, rIdx) => {
+        const flare = rIdx === 3 ? 0.16 : (rIdx === 2 ? 0.12 : 0.06);
+        const pts = platRailPts.map(a => new THREE.Vector3(
+          platformCenter.x + Math.cos(a) * (platformRadius + flare),
+          deckY + rh,
+          platformCenter.z + Math.sin(a) * (platformRadius + flare)
+        ));
+        pts.unshift(bridgeInfo.bridgeRailEnds[startSideIdx][rIdx].clone());
+        pts.push(bridgeInfo.bridgeRailEnds[endSideIdx][rIdx].clone());
+        const rCurve = new THREE.CatmullRomCurve3(pts);
+        const radius = rIdx === 3 ? 0.065 : 0.026;
+        const rMesh = new THREE.Mesh(new THREE.TubeGeometry(rCurve, 52, radius, 8, false), whiteSteelMat);
+        rMesh.castShadow = true;
+        skywalkGroup.add(rMesh);
+      });
+      // Platform C-shaped stanchions
+      for (let i = 0; i < platRailPts.length; i += 3) {
+        const a = platRailPts[i];
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const ribCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(platformCenter.x + ca * platformRadius, deckY - 0.1, platformCenter.z + sa * platformRadius),
+          new THREE.Vector3(platformCenter.x + ca * (platformRadius + 0.22), deckY + 0.55, platformCenter.z + sa * (platformRadius + 0.22)),
+          new THREE.Vector3(platformCenter.x + ca * (platformRadius + 0.16), deckY + 1.24, platformCenter.z + sa * (platformRadius + 0.16))
+        ]);
+        const rib = new THREE.Mesh(new THREE.TubeGeometry(ribCurve, 8, 0.032, 6, false), whiteSteelMat);
+        rib.castShadow = true;
+        skywalkGroup.add(rib);
+      }
+
+      // Two Massive Cylindrical Concrete Piers & 4 Diagonal V-Struts (Photo 1 & 3)
+      const pierPositions = [
+        new THREE.Vector3(-0.2, 0, -0.2),
+        new THREE.Vector3(2.4, 0, 1.2)
+      ];
+      pierPositions.forEach((pp) => {
+        const pierH = 3.2;
+        const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.02, pierH, 24), concretePierMat);
+        pier.position.set(pp.x, pierH / 2 - 0.3, pp.z);
+        pier.castShadow = true;
+        pier.receiveShadow = true;
+        skywalkGroup.add(pier);
+
+        // Upper white steel collar column rising from pier to deck underside
+        const upperCol = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.5, deckY - pierH + 0.3, 18), rustedStrutMat);
+        upperCol.position.set(pp.x, pierH + (deckY - pierH) / 2 - 0.15, pp.z);
+        upperCol.castShadow = true;
+        skywalkGroup.add(upperCol);
+
+        createFoamRing(pp.x, pp.z, 1.02, 1.45);
+      });
+
+      // Helper for diagonal V-struts
+      function addStrut(p1, p2, rTop, rBot) {
+        const dir = new THREE.Vector3().subVectors(p2, p1);
+        const len = dir.length();
+        const geo = new THREE.CylinderGeometry(rTop, rBot, len, 14);
+        const mesh = new THREE.Mesh(geo, rustedStrutMat);
+        mesh.position.copy(p1).addScaledVector(dir, 0.5);
+        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+        mesh.castShadow = true;
+        skywalkGroup.add(mesh);
+      }
+      // 4 diagonal struts fanning out from the two pier bases to the deck perimeter
+      addStrut(new THREE.Vector3(-0.2, 2.7, -0.2), new THREE.Vector3(-2.6, deckY - 0.3, -3.4), 0.28, 0.34);
+      addStrut(new THREE.Vector3(-0.2, 2.7, -0.2), new THREE.Vector3(1.5, deckY - 0.3, -4.8), 0.28, 0.34);
+      addStrut(new THREE.Vector3(2.4, 2.7, 1.2), new THREE.Vector3(5.6, deckY - 0.3, 1.8), 0.28, 0.34);
+      addStrut(new THREE.Vector3(2.4, 2.7, 1.2), new THREE.Vector3(4.8, deckY - 0.3, -3.2), 0.28, 0.34);
+
+      // Additional pier under the curved bridge
+      const midBridgePt = bridgeCurve.getPoint(0.25);
+      const midPier = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, deckY + 0.3, 18), concretePierMat);
+      midPier.position.set(midBridgePt.x, (deckY - 0.3) / 2, midBridgePt.z);
+      midPier.castShadow = true;
+      skywalkGroup.add(midPier);
+      createFoamRing(midBridgePt.x, midBridgePt.z, 0.62, 0.95);
+
+      // Deck Props: Yellow Utility Box, Bench, & Visitors
+      const yellowBox = new THREE.Mesh(
+        new THREE.BoxGeometry(0.95, 1.05, 0.65),
+        regMat(new THREE.MeshStandardMaterial({ color: 0xf4c41c, roughness: 0.4 }))
+      );
+      yellowBox.position.set(platformCenter.x + 2.8, deckY + 0.56, platformCenter.z + 2.6);
+      yellowBox.rotation.y = -0.45;
+      yellowBox.castShadow = true;
+      skywalkGroup.add(yellowBox);
+
+      // Wooden Bench
+      const benchGroup = new THREE.Group();
+      const benchSeat = new THREE.Mesh(
+        new THREE.BoxGeometry(1.7, 0.08, 0.52),
+        regMat(new THREE.MeshStandardMaterial({ color: 0x6b4c35, roughness: 0.75 }))
+      );
+      benchSeat.position.y = 0.45;
+      const benchBack = new THREE.Mesh(
+        new THREE.BoxGeometry(1.7, 0.45, 0.07),
+        regMat(new THREE.MeshStandardMaterial({ color: 0x5c3f2b, roughness: 0.75 }))
+      );
+      benchBack.position.set(0, 0.72, -0.22);
+      benchBack.rotation.x = -0.15;
+      benchGroup.add(benchSeat, benchBack);
+      benchGroup.position.set(platformCenter.x + 3.9, deckY + 0.04, platformCenter.z + 1.0);
+      benchGroup.rotation.y = -1.2;
+      skywalkGroup.add(benchGroup);
+
+      // Stylized Visitors on the Observation Deck
+      function addVisitor(x, z, shirtColor) {
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.14, 0.16, 0.95, 10),
+          regMat(new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.7 }))
+        );
+        body.position.y = 0.9;
+        const legs = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.13, 0.11, 0.7, 8),
+          regMat(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 }))
+        );
+        legs.position.y = 0.35;
+        const head = new THREE.Mesh(
+          new THREE.SphereGeometry(0.12, 12, 10),
+          regMat(new THREE.MeshStandardMaterial({ color: 0xe6bfa0, roughness: 0.6 }))
+        );
+        head.position.y = 1.52;
+        g.add(legs, body, head);
+        g.position.set(x, deckY + 0.04, z);
+        g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+        skywalkGroup.add(g);
+      }
+      addVisitor(platformCenter.x - 1.8, platformCenter.z - 4.2, 0x1e293b);
+      addVisitor(platformCenter.x - 1.3, platformCenter.z - 4.4, 0x334155);
+      addVisitor(platformCenter.x + 1.2, platformCenter.z - 4.5, 0x991b1b);
+      addVisitor(platformCenter.x + 4.4, platformCenter.z - 1.8, 0x0f172a);
+
+      // =========================================================
+      // 5. Black-and-Yellow Marine Beacon / Lighthouse (Photo 2)
+      // =========================================================
+      const beaconGroup = new THREE.Group();
+      beaconGroup.position.set(16, 0, -24);
+      scene.add(beaconGroup);
+
+      const blackSteelMat = regMat(new THREE.MeshStandardMaterial({ color: 0x16191d, roughness: 0.42, metalness: 0.35 }));
+      const blackPolyMat = regMat(new THREE.MeshStandardMaterial({ color: 0x16191d, roughness: 0.42, metalness: 0.32, flatShading: true }));
+      const yellowBeaconMat = regMat(new THREE.MeshStandardMaterial({ color: 0xf6c915, roughness: 0.34, metalness: 0.18, flatShading: true }));
+      const fenderMat = regMat(new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.75 }));
+      const lanternGlassMat = regMat(new THREE.MeshPhysicalMaterial({
+        color: 0xdbeafe,
+        transparent: true,
+        opacity: 0.55,
+        roughness: 0.1,
+        metalness: 0.1
+      }));
+
+      // Caisson Base
+      const caisson = new THREE.Mesh(new THREE.CylinderGeometry(2.85, 2.95, 3.0, 28), blackSteelMat);
+      caisson.position.y = 1.2;
+      caisson.castShadow = true;
+      caisson.receiveShadow = true;
+      beaconGroup.add(caisson);
+
+      // Waterline algae/barnacle band
+      const waterlineBand = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.96, 2.98, 0.55, 28),
+        regMat(new THREE.MeshStandardMaterial({ color: 0x5c5338, roughness: 0.92 }))
+      );
+      waterlineBand.position.y = 0.22;
+      beaconGroup.add(waterlineBand);
+      createFoamRing(16, -24, 2.95, 3.6);
+
+      // Caisson Vertical Access Ladder (front-left)
+      const caissonLadder = new THREE.Group();
+      for (let r = 0; r < 6; r++) {
+        const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.48, 6), blackSteelMat);
+        rung.rotation.z = Math.PI / 2;
+        rung.position.set(0, 0.65 + r * 0.36, 0);
+        caissonLadder.add(rung);
+      }
+      [-0.24, 0.24].forEach(lx => {
+        const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.2, 6), blackSteelMat);
+        rail.position.set(lx, 1.55, 0);
+        caissonLadder.add(rail);
+      });
+      caissonLadder.position.set(-1.35, 0, 2.65);
+      caissonLadder.rotation.y = -0.46;
+      beaconGroup.add(caissonLadder);
+
+      // Sea Turtle Sculpture Base between Caisson & Lighthouse Shaft (46AE1DA7)
+      const turtleGroup = new THREE.Group();
+      turtleGroup.rotation.y = -0.35; // Orient head toward front-right as in photo
+      beaconGroup.add(turtleGroup);
+
+      const turtleStoneMat = regMat(new THREE.MeshStandardMaterial({ color: 0xb8bec4, roughness: 0.78, metalness: 0.05 }));
+
+      // Black Segmented Carapace (龜殼)
+      const shellLower = new THREE.Mesh(new THREE.CylinderGeometry(2.38, 2.48, 0.55, 8), blackPolyMat);
+      shellLower.position.y = 2.95;
+      shellLower.rotation.y = Math.PI / 8;
+      shellLower.castShadow = true;
+      const shellUpper = new THREE.Mesh(new THREE.CylinderGeometry(1.62, 2.38, 0.78, 8), blackPolyMat);
+      shellUpper.position.y = 3.6;
+      shellUpper.rotation.y = Math.PI / 8;
+      shellUpper.castShadow = true;
+      turtleGroup.add(shellLower, shellUpper);
+
+
+
+      // Grey-White Sea Turtle Head (front-right, angled upward)
+      const turtleHead = new THREE.Group();
+      turtleHead.position.set(2.45, 3.05, 0.45);
+      turtleHead.rotation.y = -0.18;
+      const headMain = new THREE.Mesh(new THREE.SphereGeometry(0.46, 16, 12), turtleStoneMat);
+      headMain.scale.set(1.65, 0.85, 0.92);
+      headMain.rotation.z = 0.24;
+      headMain.castShadow = true;
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 0.75, 12), turtleStoneMat);
+      neck.rotation.z = Math.PI / 2 - 0.15;
+      neck.position.set(-0.42, -0.1, 0);
+      turtleHead.add(headMain, neck);
+      turtleGroup.add(turtleHead);
+
+      // Helper for Tapered Backward-Sweeping Sea Turtle Flippers (前後肢皆往後擺)
+      function addFlipper(x, y, z, rotY, rotZ, len, w) {
+        const fGroup = new THREE.Group();
+        fGroup.position.set(x, y, z);
+        fGroup.rotation.y = rotY;
+        fGroup.rotation.z = rotZ;
+        // Tapered stone flipper: thick rounded shoulder at +X, tapering backward toward -X
+        const fGeo = new THREE.SphereGeometry(0.44, 16, 12);
+        const fPos = fGeo.attributes.position;
+        for (let i = 0; i < fPos.count; i++) {
+          const vx = fPos.getX(i);
+          const vy = fPos.getY(i);
+          const vz = fPos.getZ(i);
+          // Map vx in [-0.44, 0.44] -> taper factor (smaller toward -X rear tip)
+          const t = (vx + 0.44) / 0.88;
+          const taper = 0.42 + 0.68 * Math.pow(t, 0.7);
+          fPos.setXYZ(i, vx * len, vy * 0.48 * taper, vz * w * taper);
+        }
+        fGeo.computeVertexNormals();
+        const fMesh = new THREE.Mesh(fGeo, turtleStoneMat);
+        fMesh.castShadow = true;
+        fMesh.receiveShadow = true;
+        fGroup.add(fMesh);
+        turtleGroup.add(fGroup);
+      }
+      // Front flippers: shifted backward along the side rim away from the head
+      addFlipper(-0.25, 2.88, 2.32, -0.20, -0.06, 2.25, 0.90);
+      addFlipper(-0.25, 2.88, -2.32, 0.20, -0.06, 2.25, 0.90);
+      // Rear flippers: sweeping backward past the rear caisson rim
+      addFlipper(-1.95, 2.86, 1.72, -0.38, -0.08, 1.75, 0.78);
+      addFlipper(-1.95, 2.86, -1.72, 0.38, -0.08, 1.75, 0.78);
+      // Small rear tail pointing backward (-X)
+      addFlipper(-2.55, 2.82, 0, 0, -0.08, 0.9, 0.42);
+
+      // Yellow Octagonal Shaft (Lower-Mid)
+      const yellowShaft = new THREE.Mesh(new THREE.CylinderGeometry(1.48, 1.58, 5.2, 8), yellowBeaconMat);
+      yellowShaft.position.y = 6.3;
+      yellowShaft.rotation.y = Math.PI / 8;
+      yellowShaft.castShadow = true;
+      yellowShaft.receiveShadow = true;
+      beaconGroup.add(yellowShaft);
+
+      // Protruding Yellow Maintenance Balcony & Ladder on Left Side (Photo 2)
+      const sidePlat = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 1.3), yellowBeaconMat);
+      sidePlat.position.set(-1.65, 6.2, 0);
+      sidePlat.castShadow = true;
+      beaconGroup.add(sidePlat);
+
+      // Balcony railings
+      const balcRail = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.9, 1.3), new THREE.MeshBasicMaterial({
+        color: 0xf6c915, wireframe: true
+      }));
+      balcRail.position.set(-1.65, 6.7, 0);
+      beaconGroup.add(balcRail);
+
+      // Black Octagonal Upper Shaft
+      const blackShaft = new THREE.Mesh(new THREE.CylinderGeometry(1.44, 1.48, 3.1, 8), blackPolyMat);
+      blackShaft.position.y = 10.45;
+      blackShaft.rotation.y = Math.PI / 8;
+      blackShaft.castShadow = true;
+      beaconGroup.add(blackShaft);
+
+      // Gallery Deck & Railing
+      const gallery = new THREE.Mesh(new THREE.CylinderGeometry(1.95, 1.55, 0.35, 24), blackSteelMat);
+      gallery.position.y = 12.15;
+      gallery.castShadow = true;
+      beaconGroup.add(gallery);
+
+      const galRailTop = new THREE.Mesh(new THREE.TorusGeometry(1.88, 0.045, 8, 28), blackSteelMat);
+      galRailTop.rotation.x = Math.PI / 2;
+      galRailTop.position.y = 13.05;
+      beaconGroup.add(galRailTop);
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2;
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.85, 6), blackSteelMat);
+        post.position.set(Math.cos(a) * 1.88, 12.65, Math.sin(a) * 1.88);
+        beaconGroup.add(post);
+      }
+
+      // Glass Lantern Room & Mullions
+      const lanternGlass = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 1.35, 16), lanternGlassMat);
+      lanternGlass.position.y = 13.0;
+      beaconGroup.add(lanternGlass);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const mul = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.35, 6), blackSteelMat);
+        mul.position.set(Math.cos(a) * 1.17, 13.0, Math.sin(a) * 1.17);
+        beaconGroup.add(mul);
+      }
+
+      // Beacon Lamp & Rotating Beam (glows in Sunset/Night)
+      const lampCore = new THREE.Mesh(
+        new THREE.SphereGeometry(0.32, 12, 10),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a })
+      );
+      lampCore.position.y = 13.05;
+      beaconGroup.add(lampCore);
+
+      const beamPivot = new THREE.Group();
+      beamPivot.position.y = 13.05;
+      const beamConeMat = new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.0,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      });
+      const beamCone = new THREE.Mesh(new THREE.ConeGeometry(5.5, 42, 24, 1, true), beamConeMat);
+      beamCone.rotation.z = Math.PI / 2;
+      beamCone.position.x = 21;
+      beamPivot.add(beamCone);
+      const beamLight = new THREE.PointLight(0xfde047, 0, 55);
+      beamPivot.add(beamLight);
+      beaconGroup.add(beamPivot);
+
+      // Conical Roof & Cardinal Diamond Topmark Finial (Photo 2)
+      const lanternRoof = new THREE.Mesh(new THREE.ConeGeometry(1.32, 1.1, 16), blackSteelMat);
+      lanternRoof.position.y = 14.2;
+      lanternRoof.castShadow = true;
+      beaconGroup.add(lanternRoof);
+
+      const finialPole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.5, 8), blackSteelMat);
+      finialPole.position.y = 15.2;
+      beaconGroup.add(finialPole);
+
+      const topConeUp = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.42, 8), blackSteelMat);
+      topConeUp.position.y = 15.85;
+      const topConeDown = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.42, 8), blackSteelMat);
+      topConeDown.rotation.x = Math.PI;
+      topConeDown.position.y = 15.43;
+      beaconGroup.add(topConeUp, topConeDown);
+
+      // =========================================================
+      // 6. Blue Offshore Research / Drilling Vessel & Coastal Boat
+      // =========================================================
+      const shipGroup = new THREE.Group();
+      shipGroup.position.set(76, 0, -92);
+      shipGroup.rotation.y = -0.22;
+      scene.add(shipGroup);
+
+      const shipBlueMat = regMat(new THREE.MeshStandardMaterial({ color: 0x0a58ca, roughness: 0.42, metalness: 0.24 }));
+      const shipDarkRedMat = regMat(new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.65 }));
+      const shipWhiteMat = regMat(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.38 }));
+      const shipGlassMat = regMat(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.6 }));
+      const craneGreenMat = regMat(new THREE.MeshStandardMaterial({ color: 0x1e5631, roughness: 0.52, metalness: 0.3 }));
+      const orangeBoatMat = regMat(new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.45 }));
+
+      // Sculpted 2D Hull Profile extruded along Y
+      const hullShape = new THREE.Shape();
+      hullShape.moveTo(-14.5, -3.2);
+      hullShape.lineTo(8.5, -3.4);
+      hullShape.quadraticCurveTo(14.2, -2.9, 17.5, 0);
+      hullShape.quadraticCurveTo(14.2, 2.9, 8.5, 3.4);
+      hullShape.lineTo(-14.5, 3.2);
+      hullShape.closePath();
+
+      const mainHullGeo = new THREE.ExtrudeGeometry(hullShape, { depth: 3.1, bevelEnabled: true, bevelThickness: 0.2, bevelSize: 0.15, bevelSegments: 2 });
+      mainHullGeo.rotateX(-Math.PI / 2);
+      const mainHull = new THREE.Mesh(mainHullGeo, shipBlueMat);
+      mainHull.position.y = 0.25;
+      mainHull.castShadow = true;
+      mainHull.receiveShadow = true;
+      shipGroup.add(mainHull);
+
+      // Red anti-fouling waterline boot-top
+      const bootGeo = new THREE.ExtrudeGeometry(hullShape, { depth: 0.65, bevelEnabled: false });
+      bootGeo.rotateX(-Math.PI / 2);
+      const bootMesh = new THREE.Mesh(bootGeo, shipDarkRedMat);
+      bootMesh.position.y = -0.1;
+      bootMesh.scale.set(1.005, 1, 1.005);
+      shipGroup.add(bootMesh);
+
+      // Raised Bow Forecastle Bulwark & White Stripe
+      const bowBulwark = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.3, 5.8), shipBlueMat);
+      bowBulwark.position.set(9.5, 3.8, 0);
+      const deckSurface = new THREE.Mesh(new THREE.BoxGeometry(22.0, 0.15, 5.8), regMat(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 })));
+      deckSurface.position.set(-2.5, 3.4, 0);
+      const hullStripe = new THREE.Mesh(new THREE.BoxGeometry(22.2, 0.28, 6.95), shipWhiteMat);
+      hullStripe.position.set(-2.6, 2.75, 0);
+      shipGroup.add(bowBulwark, deckSurface, hullStripe);
+
+      // Forward Multi-Tier White Bridge Superstructure (Right/Bow)
+      const deck1 = new THREE.Mesh(new THREE.BoxGeometry(6.8, 2.2, 5.4), shipWhiteMat);
+      deck1.position.set(8.2, 4.6, 0);
+      const deck2 = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.9, 5.0), shipWhiteMat);
+      deck2.position.set(8.6, 6.6, 0);
+      const bridgeHouse = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.6, 5.8), shipWhiteMat);
+      bridgeHouse.position.set(9.2, 8.3, 0);
+      const bridgeWindows = new THREE.Mesh(new THREE.BoxGeometry(3.92, 0.65, 5.92), shipGlassMat);
+      bridgeWindows.position.set(9.2, 8.45, 0);
+      // Lower deck porthole strips
+      const portStrip = new THREE.Mesh(new THREE.BoxGeometry(6.9, 0.35, 5.5), shipGlassMat);
+      portStrip.position.set(8.2, 4.9, 0);
+      // Radar Dome, Mast & Orange Rescue Boat
+      const radarMast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.24, 3.6, 8), shipWhiteMat);
+      radarMast.position.set(9.1, 10.8, 0);
+      const radarBar = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 2.2), shipWhiteMat);
+      radarBar.position.set(9.1, 12.1, 0);
+      const shipPerchAnchor = new THREE.Object3D();
+      shipPerchAnchor.position.set(9.1, 12.1 + 0.10 + 0.292, 0.45);
+      shipGroup.add(shipPerchAnchor);
+      const rescueBoat = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.7, 0.9), orangeBoatMat);
+      rescueBoat.position.set(6.8, 5.2, 2.85);
+      shipGroup.add(deck1, deck2, bridgeHouse, bridgeWindows, portStrip, radarMast, radarBar, rescueBoat);
+
+      // Tall Open 4-Post Green Lattice Drilling Derrick Amidships (Photo DSCF3262)
+      const derrickGroup = new THREE.Group();
+      derrickGroup.position.set(-0.2, 3.5, 0);
+      const dH = 11.8;
+      const dW = 1.9;
+      const dTopW = 1.15;
+      function addLatticeStrut(p1, p2, r) {
+        const dir = new THREE.Vector3().subVectors(p2, p1);
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, dir.length(), 6), craneGreenMat);
+        m.position.copy(p1).addScaledVector(dir, 0.5);
+        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+        derrickGroup.add(m);
+      }
+      const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+      corners.forEach(([sx, sz]) => {
+        addLatticeStrut(
+          new THREE.Vector3(sx * dW * 0.5, 0, sz * dW * 0.5),
+          new THREE.Vector3(sx * dTopW * 0.5, dH, sz * dTopW * 0.5),
+          0.11
+        );
+      });
+      // Horizontal tiers & X-bracing
+      const tiers = 5;
+      for (let t = 0; t < tiers; t++) {
+        const y0 = (t / tiers) * dH;
+        const y1 = ((t + 1) / tiers) * dH;
+        const w0 = dW * 0.5 + (dTopW - dW) * 0.5 * (t / tiers);
+        const w1 = dW * 0.5 + (dTopW - dW) * 0.5 * ((t + 1) / tiers);
+        for (let c = 0; c < 4; c++) {
+          const [ax, az] = corners[c];
+          const [bx, bz] = corners[(c + 1) % 4];
+          addLatticeStrut(new THREE.Vector3(ax * w1, y1, az * w1), new THREE.Vector3(bx * w1, y1, bz * w1), 0.065);
+          addLatticeStrut(new THREE.Vector3(ax * w0, y0, az * w0), new THREE.Vector3(bx * w1, y1, bz * w1), 0.045);
+          addLatticeStrut(new THREE.Vector3(bx * w0, y0, bz * w0), new THREE.Vector3(ax * w1, y1, az * w1), 0.045);
+        }
+      }
+      const crownBlock = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.6, 1.5), shipWhiteMat);
+      crownBlock.position.y = dH + 0.3;
+      derrickGroup.add(crownBlock);
+      shipGroup.add(derrickGroup);
+
+      // Aft Working Deck: White A-Frame Crane, Tanks & Winches
+      const aftHouse = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.2, 4.2), shipWhiteMat);
+      aftHouse.position.set(-7.5, 4.5, 0);
+      const cranePedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 3.2, 10), shipWhiteMat);
+      cranePedestal.position.set(-4.6, 5.0, 1.4);
+      const craneBoom = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.55, 0.55), shipWhiteMat);
+      craneBoom.position.set(-7.8, 7.2, 1.4);
+      craneBoom.rotation.z = 0.26;
+      const tank1 = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 2.4, 12), shipWhiteMat);
+      tank1.rotation.z = Math.PI / 2;
+      tank1.position.set(-11.8, 4.2, -1.2);
+      const tank2 = tank1.clone();
+      tank2.position.set(-11.8, 4.2, 1.2);
+      shipGroup.add(aftHouse, cranePedestal, craneBoom, tank1, tank2);
+
+      // Small White & Dark Coastal Boat in Mid-Ground (Photo DSCF3262 Center)
+      const smallBoat = new THREE.Group();
+      smallBoat.position.set(42, 0, -56);
+      smallBoat.rotation.y = 0.12;
+      const sbHull = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.85, 1.8), regMat(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 })));
+      sbHull.position.y = 0.35;
+      const sbCabin = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.25, 1.3), shipWhiteMat);
+      sbCabin.position.set(0.4, 1.25, 0);
+      const sbWin = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.45, 1.35), shipGlassMat);
+      sbWin.position.set(0.4, 1.45, 0);
+      const sbMast = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 1.6, 6), shipWhiteMat);
+      sbMast.position.set(0.3, 2.5, 0);
+      smallBoat.add(sbHull, sbCabin, sbWin, sbMast);
+      scene.add(smallBoat);
+
+      // =========================================================
+      // 7. Coastal Mountains, Town & Distant Cargo Ships
+      // =========================================================
+      const mountainMat = regMat(new THREE.MeshStandardMaterial({
+        map: makeMountainTexture(),
+        roughness: 0.94,
+        metalness: 0.02
+      }));
+
+      function createMountainRidge(cx, cz, width, depth, maxH, seed) {
+        const geo = new THREE.PlaneGeometry(width, depth, 48, 32);
+        geo.rotateX(-Math.PI / 2);
+        const pos = geo.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const x = pos.getX(i);
+          const z = pos.getZ(i);
+          const nx = (x / (width * 0.5));
+          const nz = (z / (depth * 0.5));
+          const falloff = Math.max(0, 1 - nx * nx * 0.72) * Math.max(0, 1 - nz * nz * 0.85);
+          const ridge = (Math.sin(x * 0.045 + seed) * 0.5 + 0.5) * 0.55
+                      + (Math.cos(z * 0.06 - seed) * 0.5 + 0.5) * 0.45
+                      + Math.sin(x * 0.14 + z * 0.12) * 0.12;
+          const h = Math.max(-0.6, falloff * ridge * maxH - 0.5);
+          pos.setY(i, h);
+        }
+        geo.computeVertexNormals();
+        const mesh = new THREE.Mesh(geo, mountainMat);
+        mesh.position.set(cx, 0, cz);
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+      }
+
+      // Left coastal mountain (sloping down to sea as in all 3 photos)
+      createMountainRidge(-95, -155, 220, 130, 56, 1.2);
+      // Distant bay headland (center-right)
+      createMountainRidge(85, -245, 250, 110, 32, 3.8);
+
+      // Coastal Town Cluster on Left Shoreline
+      const townGroup = new THREE.Group();
+      const bldgColors = [0xe2e8f0, 0xfef3c7, 0xdbeafe, 0xf1f5f9, 0xd6d3d1];
+      for (let i = 0; i < 24; i++) {
+        const bw = 3.2 + (i % 4) * 1.4;
+        const bh = 3.5 + ((i * 7) % 6) * 1.5;
+        const bd = 3.0 + (i % 3) * 1.1;
+        const bMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(bw, bh, bd),
+          regMat(new THREE.MeshStandardMaterial({ color: bldgColors[i % bldgColors.length], roughness: 0.75 }))
+        );
+        bMesh.position.set(-140 + i * 3.8 + (i % 2) * 1.5, bh / 2 + 0.8, -110 - (i % 3) * 5.2);
+        townGroup.add(bMesh);
+      }
+      scene.add(townGroup);
+
+      // =========================================================
+      // 7B. Animated 3D Seagull (Flight Loop + Perching + Head Turn)
+      // =========================================================
+      const seagullGroup = new THREE.Group();
+      scene.add(seagullGroup);
+
+      const gullWhiteMat = regMat(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.48 }));
+      const gullGreyMat = regMat(new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.55 }));
+      const gullNapeMat = regMat(new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.6 }));
+      const gullBlackMat = regMat(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.42 }));
+      const gullBeakMat = regMat(new THREE.MeshStandardMaterial({ color: 0xd4cc55, roughness: 0.35 }));
+      const gullRedMat = regMat(new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 }));
+      const gullLegMat = regMat(new THREE.MeshStandardMaterial({ color: 0xb5b35c, roughness: 0.55 }));
+
+      // Rounded White Breast & Torso (+Z forward)
+      const gullBody = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 12), gullWhiteMat);
+      gullBody.scale.set(0.92, 0.88, 2.25);
+      gullBody.castShadow = true;
+      seagullGroup.add(gullBody);
+
+      // White Tail Base
+      const gullTail = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.035, 0.28), gullWhiteMat);
+      gullTail.position.set(0, 0.03, -0.44);
+      gullTail.rotation.x = 0.12;
+      seagullGroup.add(gullTail);
+
+      // Folded Resting Wing Mantle & Black Primary Tips (visible when perched, DSCF3293)
+      const perchedWings = new THREE.Group();
+      const mantleL = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), gullGreyMat);
+      mantleL.scale.set(0.68, 0.72, 2.35);
+      mantleL.position.set(0.055, 0.055, -0.10);
+      mantleL.rotation.x = -0.14;
+      const mantleR = mantleL.clone();
+      mantleR.position.x = -0.055;
+      const primaryTips = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.34), gullBlackMat);
+      primaryTips.position.set(0, -0.01, -0.52);
+      primaryTips.rotation.x = -0.10;
+      perchedWings.add(mantleL, mantleR, primaryTips);
+      perchedWings.visible = false;
+      seagullGroup.add(perchedWings);
+
+      // Slender Yellow-Green Legs & Webbed Feet (visible when perched/landing)
+      const gullLegs = new THREE.Group();
+      [-0.065, 0.065].forEach(lx => {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.011, 0.22, 6), gullLegMat);
+        leg.position.set(lx, -0.18, -0.02);
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.014, 0.10), gullLegMat);
+        foot.position.set(lx, -0.285, 0.02);
+        gullLegs.add(leg, foot);
+      });
+      gullLegs.visible = false;
+      seagullGroup.add(gullLegs);
+
+      // Pivoting Head Group (horizontal yaw rotation for looking around)
+      const gullHead = new THREE.Group();
+      gullHead.position.set(0, 0.15, 0.28);
+      const headSphere = new THREE.Mesh(new THREE.SphereGeometry(0.115, 14, 10), gullWhiteMat);
+      headSphere.scale.set(0.92, 0.96, 1.08);
+      // Soft grey winter nape on back of head
+      const napeCap = new THREE.Mesh(new THREE.SphereGeometry(0.108, 12, 10), gullNapeMat);
+      napeCap.position.set(0, 0.015, -0.025);
+      // Yellow-olive beak with black band & tiny red tip (Black-tailed Gull)
+      const beak = new THREE.Mesh(new THREE.ConeGeometry(0.034, 0.15, 8), gullBeakMat);
+      beak.rotation.x = Math.PI / 2;
+      beak.position.set(0, -0.015, 0.15);
+      const beakBand = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.020, 0.032, 8), gullBlackMat);
+      beakBand.rotation.x = Math.PI / 2;
+      beakBand.position.set(0, -0.015, 0.195);
+      const beakTip = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.028, 6), gullRedMat);
+      beakTip.rotation.x = Math.PI / 2;
+      beakTip.position.set(0, -0.015, 0.222);
+      const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.017, 6, 6), gullBlackMat);
+      eyeL.position.set(0.085, 0.028, 0.052);
+      const eyeR = eyeL.clone();
+      eyeR.position.x = -0.085;
+      gullHead.add(headSphere, napeCap, beak, beakBand, beakTip, eyeL, eyeR);
+      seagullGroup.add(gullHead);
+
+      // Articulated Left & Right Wings
+      function createWing(sideSign) {
+        const wPivot = new THREE.Group();
+        wPivot.position.set(sideSign * 0.12, 0.06, 0.05);
+        const inner = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.03, 0.24), gullGreyMat);
+        inner.position.set(sideSign * 0.27, 0, -0.02);
+        const outer = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.025, 0.17), gullGreyMat);
+        outer.position.set(sideSign * 0.74, -0.02, -0.06);
+        outer.rotation.y = sideSign * -0.22;
+        const tip = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.02, 0.11), gullBlackMat);
+        tip.position.set(sideSign * 1.02, -0.03, -0.10);
+        tip.rotation.y = sideSign * -0.32;
+        wPivot.add(inner, outer, tip);
+        seagullGroup.add(wPivot);
+        return wPivot;
+      }
+      const wingL = createWing(1);
+      const wingR = createWing(-1);
+
+      // Flight Loop & Perch Spots
+      const gullFlyCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-12, 13.5, 10),
+        new THREE.Vector3(4, 14.2, 4),
+        new THREE.Vector3(20, 15.8, -18),
+        new THREE.Vector3(36, 14.5, -45),
+        new THREE.Vector3(26, 17.0, -56),
+        new THREE.Vector3(2, 16.5, -24),
+        new THREE.Vector3(-16, 14.0, -6)
+      ], true);
+
+      const platRailR = platformRadius + 0.16;
+      const platRailTopY = deckY + 1.24 + 0.065 + 0.292;
+      const gullPerchSpots = [
+        { pos: new THREE.Vector3(16, 13.095 + 0.292, -24 + 1.88), yaw: 2.6 },
+        { pos: new THREE.Vector3(platformCenter.x + platRailR, platRailTopY, platformCenter.z), yaw: -1.4 },
+        { pos: new THREE.Vector3(platformCenter.x + Math.cos(-1.84) * platRailR, platRailTopY, platformCenter.z + Math.sin(-1.84) * platRailR), yaw: 0.4 },
+        { anchor: shipPerchAnchor, pos: new THREE.Vector3(), yaw: -2.2 }
+      ];
+
+      const gullState = {
+        enabled: true,
+        mode: 'fly', // 'fly' | 'landing' | 'perch' | 'takeoff'
+        u: 0.0,
+        timer: 0,
+        perchIdx: 0,
+        startPos: new THREE.Vector3(),
+        targetPos: new THREE.Vector3(),
+        headYaw: 0,
+        eyeLookYawOffset: 0,
+        eyeLookPitchOffset: 0
+      };
+      seagullGroup.position.copy(gullFlyCurve.getPoint(0));
+
+      // =========================================================
+      // 8. Camera Presets & Smooth Touch/Mouse Orbit Controls
+      // ==========================================================
+      const presets = {
+        photo1: { pos: new THREE.Vector3(-19.5, 8.2, 22.0), target: new THREE.Vector3(2.5, 6.8, -4.0) },
+        photo2: { pos: new THREE.Vector3(6.5, 7.6, -4.5), target: new THREE.Vector3(16.0, 8.2, -24.0) },
+        photo3: { pos: new THREE.Vector3(-22.5, 8.8, 25.0), target: new THREE.Vector3(6.0, 6.5, -10.0) },
+        ship:   { pos: new THREE.Vector3(46.0, 9.5, -62.0), target: new THREE.Vector3(76.0, 5.5, -92.0) },
+        aerial: { pos: new THREE.Vector3(-34.0, 38.0, 36.0), target: new THREE.Vector3(6.0, 4.0, -10.0) },
+        under:  { pos: new THREE.Vector3(-11.5, 2.2, 8.5), target: new THREE.Vector3(1.5, 4.4, -0.5) }
+      };
+
+      // First-Person Walk Mode State
+      const walkPad = document.getElementById('walkPad');
+      const walkHint = document.getElementById('walkHint');
+      const walkState = {
+        active: false,
+        pos: new THREE.Vector3(-16.0, deckY + 1.68, 14.5),
+        yaw: -0.68,
+        pitch: -0.05,
+        keys: { fwd: false, back: false, left: false, right: false }
+      };
+
+      // Pre-sample bridge centerline for fast walkable clamping
+      const walkBridgeSamples = bridgeCurve.getPoints(120);
+      function clampToWalkable(px, pz) {
+        const dxP = px - platformCenter.x;
+        const dzP = pz - platformCenter.z;
+        const distP = Math.hypot(dxP, dzP);
+        if (distP <= platformRadius - 0.45) {
+          return { x: px, z: pz };
+        }
+        let bestDist = Infinity;
+        let bestPt = walkBridgeSamples[0];
+        for (let i = 0; i < walkBridgeSamples.length; i++) {
+          const sp = walkBridgeSamples[i];
+          const d = Math.hypot(px - sp.x, pz - sp.z);
+          if (d < bestDist) { bestDist = d; bestPt = sp; }
+        }
+        const maxW = bridgeHalfW - 0.38;
+        if (bestDist > maxW) {
+          const ratio = maxW / bestDist;
+          return {
+            x: bestPt.x + (px - bestPt.x) * ratio,
+            z: bestPt.z + (pz - bestPt.z) * ratio
+          };
+        }
+        return { x: px, z: pz };
+      }
+
+      const camState = {
+        target: presets.photo1.target.clone(),
+        spherical: new THREE.Spherical(),
+        goalTarget: presets.photo1.target.clone(),
+        goalSpherical: new THREE.Spherical(),
+        transitioning: false,
+        autoOrbit: false
+      };
+
+      function setSphericalFromPos(pos, target, outSpherical) {
+        const offset = new THREE.Vector3().subVectors(pos, target);
+        outSpherical.setFromVector3(offset);
+      }
+      setSphericalFromPos(presets.photo1.pos, presets.photo1.target, camState.spherical);
+      camState.goalSpherical.copy(camState.spherical);
+
+      let cameraViewMode = 'orbit'; // 'orbit' | 'walk' | 'gullFollow' | 'gullEye'
+      function goToView(key) {
+        document.querySelectorAll('[data-view]').forEach(el => {
+          el.classList.toggle('active', el.dataset.view === key);
+        });
+        if (key === 'gullFollow') {
+          cameraViewMode = 'gullFollow';
+          walkState.active = false;
+          walkPad.classList.remove('visible');
+          walkHint.classList.remove('visible');
+          camState.transitioning = false;
+          camState.target.copy(seagullGroup.position);
+          camState.spherical.radius = 6.5;
+          camState.spherical.phi = 1.18;
+          return;
+        }
+        if (key === 'gullEye') {
+          cameraViewMode = 'gullEye';
+          walkState.active = false;
+          walkPad.classList.remove('visible');
+          walkHint.classList.remove('visible');
+          camState.transitioning = false;
+          gullState.eyeLookYawOffset = 0;
+          gullState.eyeLookPitchOffset = 0;
+          return;
+        }
+        cameraViewMode = (key === 'walk') ? 'walk' : 'orbit';
+        if (key === 'walk') {
+          walkState.active = true;
+          camState.transitioning = false;
+          const startPt = bridgeCurve.getPoint(0.22);
+          walkState.pos.set(startPt.x, deckY + 1.68, startPt.z);
+          walkState.yaw = -0.66;
+          walkState.pitch = -0.04;
+          walkPad.classList.add('visible');
+          walkHint.classList.add('visible');
+          return;
+        }
+        walkState.active = false;
+        walkPad.classList.remove('visible');
+        walkHint.classList.remove('visible');
+        const p = presets[key];
+        if (!p) return;
+        camState.goalTarget.copy(p.target);
+        setSphericalFromPos(p.pos, p.target, camState.goalSpherical);
+        camState.transitioning = true;
+      }
+
+      // Mouse & Touch Interaction (1-finger orbit, 2-finger pinch zoom & pan)
+      let isDragging = false;
+      let dragButton = 0;
+      let prevX = 0, prevY = 0;
+      let pinchDist = 0;
+      let pinchMid = { x: 0, y: 0 };
+
+      function orbitBy(dx, dy) {
+        if (cameraViewMode === 'walk') {
+          walkState.yaw -= dx * 0.0045;
+          walkState.pitch = Math.max(-0.75, Math.min(0.75, walkState.pitch - dy * 0.0045));
+          return;
+        }
+        if (cameraViewMode === 'gullEye') {
+          gullState.eyeLookYawOffset = Math.max(-1.2, Math.min(1.2, gullState.eyeLookYawOffset - dx * 0.004));
+          gullState.eyeLookPitchOffset = Math.max(-0.6, Math.min(0.6, gullState.eyeLookPitchOffset - dy * 0.004));
+          return;
+        }
+        camState.transitioning = false;
+        camState.spherical.theta -= dx * 0.0055;
+        camState.spherical.phi = Math.max(0.12, Math.min(Math.PI * 0.485, camState.spherical.phi - dy * 0.0055));
+      }
+
+      function panBy(dx, dy) {
+        camState.transitioning = false;
+        const scale = camState.spherical.radius * 0.0014;
+        const forward = new THREE.Vector3();
+        camera.getWorldDirection(forward);
+        forward.y = 0; forward.normalize();
+        const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+        camState.target.addScaledVector(right, -dx * scale);
+        camState.target.addScaledVector(forward, dy * scale);
+        camState.target.y = Math.max(0.5, Math.min(25, camState.target.y));
+      }
+
+      function zoomBy(factor) {
+        camState.transitioning = false;
+        camState.spherical.radius = Math.max(5, Math.min(160, camState.spherical.radius * factor));
+      }
+
+      const dom = renderer.domElement;
+      dom.addEventListener('mousedown', (e) => {
+        isDragging = true;
+        dragButton = e.button;
+        prevX = e.clientX; prevY = e.clientY;
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!isDragging) return;
+        const dx = e.clientX - prevX, dy = e.clientY - prevY;
+        prevX = e.clientX; prevY = e.clientY;
+        if (dragButton === 2 || e.shiftKey) panBy(dx, dy);
+        else orbitBy(dx, dy);
+      });
+      window.addEventListener('mouseup', () => { isDragging = false; });
+      dom.addEventListener('contextmenu', (e) => e.preventDefault());
+      dom.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        zoomBy(e.deltaY > 0 ? 1.07 : 0.93);
+      }, { passive: false });
+
+      dom.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) {
+          isDragging = true;
+          prevX = e.touches[0].clientX;
+          prevY = e.touches[0].clientY;
+        } else if (e.touches.length === 2) {
+          isDragging = false;
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          pinchDist = Math.hypot(dx, dy);
+          pinchMid = {
+            x: (e.touches[0].clientX + e.touches[1].clientX) * 0.5,
+            y: (e.touches[0].clientY + e.touches[1].clientY) * 0.5
+          };
+        }
+      }, { passive: true });
+
+      dom.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        if (e.touches.length === 1 && isDragging) {
+          const dx = e.touches[0].clientX - prevX;
+          const dy = e.touches[0].clientY - prevY;
+          prevX = e.touches[0].clientX;
+          prevY = e.touches[0].clientY;
+          orbitBy(dx, dy);
+        } else if (e.touches.length === 2) {
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          const dist = Math.hypot(dx, dy);
+          if (pinchDist > 0) zoomBy(pinchDist / dist);
+          pinchDist = dist;
+
+          const mid = {
+            x: (e.touches[0].clientX + e.touches[1].clientX) * 0.5,
+            y: (e.touches[0].clientY + e.touches[1].clientY) * 0.5
+          };
+          panBy(mid.x - pinchMid.x, mid.y - pinchMid.y);
+          pinchMid = mid;
+        }
+      }, { passive: false });
+
+      dom.addEventListener('touchend', () => { isDragging = false; pinchDist = 0; });
+
+      // =========================================================
+      // 9. Lighting / Time-of-Day Presets
+      // =========================================================
+      let currentTimeMode = 'day';
+      function setTimeOfDay(mode) {
+        currentTimeMode = mode;
+        document.querySelectorAll('[data-time]').forEach(el => {
+          el.classList.toggle('active', el.dataset.time === mode);
+        });
+        if (mode === 'day') {
+          skyMat.uniforms.topColor.value.setHex(0x1655b0);
+          skyMat.uniforms.midColor.value.setHex(0x3f84d4);
+          skyMat.uniforms.bottomColor.value.setHex(0x8ec2ed);
+          scene.fog.color.setHex(0x7fb2e5);
+          sunLight.color.setHex(0xfff8ea);
+          sunLight.intensity = 1.45;
+          sunLight.position.set(45, 72, 36);
+          hemiLight.intensity = 0.78;
+          oceanMat.color.setHex(0x075c92);
+          beamConeMat.opacity = 0.0;
+          beamLight.intensity = 0;
+        } else if (mode === 'sunset') {
+          skyMat.uniforms.topColor.value.setHex(0x1e295e);
+          skyMat.uniforms.midColor.value.setHex(0xb85648);
+          skyMat.uniforms.bottomColor.value.setHex(0xf6a95b);
+          scene.fog.color.setHex(0xd4855e);
+          sunLight.color.setHex(0xffb067);
+          sunLight.intensity = 1.3;
+          sunLight.position.set(-70, 18, -50);
+          hemiLight.intensity = 0.55;
+          oceanMat.color.setHex(0x154166);
+          beamConeMat.opacity = 0.14;
+          beamLight.intensity = 1.2;
+        } else {
+          skyMat.uniforms.topColor.value.setHex(0x050b18);
+          skyMat.uniforms.midColor.value.setHex(0x0d1b33);
+          skyMat.uniforms.bottomColor.value.setHex(0x172b4d);
+          scene.fog.color.setHex(0x0d1b33);
+          sunLight.color.setHex(0x8ab4f8);
+          sunLight.intensity = 0.35;
+          sunLight.position.set(30, 50, -30);
+          hemiLight.intensity = 0.32;
+          oceanMat.color.setHex(0x051c33);
+          beamConeMat.opacity = 0.28;
+          beamLight.intensity = 2.4;
+        }
+      }
+
+      // =========================================================
+      // 10. UI Bindings
+      // =========================================================
+      const panelToggle = document.getElementById('panelToggle');
+      const controlPanel = document.getElementById('controlPanel');
+      panelToggle.addEventListener('click', () => {
+        const isCollapsed = controlPanel.classList.toggle('collapsed');
+        panelToggle.setAttribute('aria-expanded', String(!isCollapsed));
+      });
+
+      document.querySelectorAll('[data-view]').forEach(btn => {
+        btn.addEventListener('click', () => goToView(btn.dataset.view));
+      });
+
+      document.querySelectorAll('[data-time]').forEach(btn => {
+        btn.addEventListener('click', () => setTimeOfDay(btn.dataset.time));
+      });
+
+      document.getElementById('toggleAutoOrbit').addEventListener('change', (e) => {
+        camState.autoOrbit = e.target.checked;
+      });
+
+      let wavesEnabled = true;
+      document.getElementById('toggleWaves').addEventListener('change', (e) => {
+        wavesEnabled = e.target.checked;
+      });
+
+      document.getElementById('toggleSeagull').addEventListener('change', (e) => {
+        gullState.enabled = e.target.checked;
+        seagullGroup.visible = gullState.enabled;
+      });
+
+      document.getElementById('toggleWireframe').addEventListener('change', (e) => {
+        const wf = e.target.checked;
+        toggleableMaterials.forEach(m => { m.wireframe = wf; });
+      });
+
+      // Walk Mode Keyboard & Touch D-Pad Bindings
+      const keyMap = { KeyW: 'fwd', ArrowUp: 'fwd', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
+      window.addEventListener('keydown', (e) => {
+        if (keyMap[e.code]) walkState.keys[keyMap[e.code]] = true;
+      });
+      window.addEventListener('keyup', (e) => {
+        if (keyMap[e.code]) walkState.keys[keyMap[e.code]] = false;
+      });
+      document.querySelectorAll('.walk-btn').forEach(btn => {
+        const dir = btn.dataset.move;
+        const press = (e) => { e.preventDefault(); walkState.keys[dir] = true; btn.classList.add('pressed'); };
+        const release = (e) => { e.preventDefault(); walkState.keys[dir] = false; btn.classList.remove('pressed'); };
+        btn.addEventListener('mousedown', press);
+        btn.addEventListener('touchstart', press, { passive: false });
+        btn.addEventListener('mouseup', release);
+        btn.addEventListener('mouseleave', release);
+        btn.addEventListener('touchend', release);
+        btn.addEventListener('touchcancel', release);
+      });
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      // =========================================================
+      // 11. Animation Loop
+      // =========================================================
+      const clock = new THREE.Clock();
+      function animate() {
+        requestAnimationFrame(animate);
+        const t = clock.getElapsedTime();
+
+        // Ocean waves & gentle ship bobbing
+        if (wavesEnabled) {
+          oceanNormal.offset.x = t * 0.015;
+          oceanNormal.offset.y = t * 0.011;
+          const posArr = oceanGeo.attributes.position.array;
+          for (let i = 0; i < posArr.length; i += 3) {
+            const bx = oceanBasePos[i];
+            const bz = oceanBasePos[i + 2];
+            posArr[i + 1] = Math.sin(bx * 0.08 + t * 1.3) * 0.14 + Math.cos(bz * 0.09 + t * 1.1) * 0.12;
+          }
+          oceanGeo.attributes.position.needsUpdate = true;
+          shipGroup.position.y = Math.sin(t * 0.9) * 0.18;
+          shipGroup.rotation.z = Math.sin(t * 0.7) * 0.015;
+          smallBoat.position.y = Math.sin(t * 1.4 + 1.0) * 0.12;
+          smallBoat.rotation.z = Math.sin(t * 1.2) * 0.03;
+        }
+
+        // Rotating beacon light beam
+        beamPivot.rotation.y = t * 0.85;
+
+        // Seagull Flight, Perch & Horizontal Head-Turning Observation
+        if (gullState.enabled) {
+          const dt = 0.016;
+          gullState.timer += dt;
+
+          if (gullState.mode === 'fly') {
+            wingL.visible = true; wingR.visible = true;
+            perchedWings.visible = false; gullLegs.visible = false;
+            gullState.u = (gullState.u + 0.00075) % 1;
+            const pos = gullFlyCurve.getPointAt(gullState.u);
+            const nextPos = gullFlyCurve.getPointAt((gullState.u + 0.01) % 1);
+            const tan = gullFlyCurve.getTangentAt(gullState.u).normalize();
+            const nextTan = gullFlyCurve.getTangentAt((gullState.u + 0.02) % 1).normalize();
+
+            seagullGroup.position.copy(pos);
+            seagullGroup.lookAt(nextPos);
+            // Natural banking roll into turns
+            const crossY = tan.x * nextTan.z - tan.z * nextTan.x;
+            seagullGroup.rotateZ(Math.max(-0.48, Math.min(0.48, crossY * 18)));
+
+            // Wing flapping with occasional gliding
+            const glideMask = Math.sin(t * 0.55) > 0.35 ? 0.12 : 1.0;
+            const flap = Math.sin(t * 9.5) * 0.52 * glideMask + 0.08;
+            wingL.rotation.z = flap;
+            wingR.rotation.z = -flap;
+
+            // Gentle horizontal head scan while flying
+            gullState.headYaw = Math.sin(t * 1.15) * 0.38;
+            gullHead.rotation.y = gullState.headYaw;
+
+            if (gullState.timer > 11.5) {
+              gullState.mode = 'landing';
+              gullState.timer = 0;
+              gullState.startPos.copy(seagullGroup.position);
+              gullState.perchIdx = (gullState.perchIdx + 1) % gullPerchSpots.length;
+              const nextSpot = gullPerchSpots[gullState.perchIdx];
+              if (nextSpot.anchor) nextSpot.anchor.getWorldPosition(gullState.targetPos);
+              else gullState.targetPos.copy(nextSpot.pos);
+            }
+          } else if (gullState.mode === 'landing') {
+            wingL.visible = true; wingR.visible = true;
+            perchedWings.visible = false; gullLegs.visible = true;
+            const curSpot = gullPerchSpots[gullState.perchIdx];
+            if (curSpot.anchor) curSpot.anchor.getWorldPosition(gullState.targetPos);
+            const p = Math.min(1, gullState.timer / 2.2);
+            const ease = 1 - Math.pow(1 - p, 3);
+            seagullGroup.position.lerpVectors(gullState.startPos, gullState.targetPos, ease);
+            const lookTarget = gullState.targetPos.clone().add(new THREE.Vector3(Math.sin(gullPerchSpots[gullState.perchIdx].yaw), 0, Math.cos(gullPerchSpots[gullState.perchIdx].yaw)));
+            seagullGroup.lookAt(lookTarget);
+            const flap = Math.sin(t * 12) * 0.45 * (1 - p * 0.85);
+            wingL.rotation.z = flap;
+            wingR.rotation.z = -flap;
+            gullHead.rotation.y *= 0.92;
+            if (p >= 1) {
+              gullState.mode = 'perch';
+              gullState.timer = 0;
+            }
+          } else if (gullState.mode === 'perch') {
+            const curSpot = gullPerchSpots[gullState.perchIdx];
+            if (curSpot.anchor) curSpot.anchor.getWorldPosition(gullState.targetPos);
+            seagullGroup.position.copy(gullState.targetPos);
+            seagullGroup.rotation.set(0, gullPerchSpots[gullState.perchIdx].yaw, 0);
+            // Show neatly folded slate-grey mantle & standing yellow-green legs
+            wingL.visible = false; wingR.visible = false;
+            perchedWings.visible = true; gullLegs.visible = true;
+            // Turn head horizontally left & right to observe the scenery
+            gullState.headYaw = Math.sin(gullState.timer * 1.35) * 0.92 + Math.sin(gullState.timer * 0.55) * 0.25;
+            gullHead.rotation.y = gullState.headYaw;
+            if (gullState.timer > 5.5) {
+              gullState.mode = 'takeoff';
+              gullState.timer = 0;
+              gullState.startPos.copy(seagullGroup.position);
+              gullState.targetPos.copy(gullFlyCurve.getPointAt(gullState.u));
+            }
+          } else if (gullState.mode === 'takeoff') {
+            wingL.visible = true; wingR.visible = true;
+            perchedWings.visible = false; gullLegs.visible = false;
+            const p = Math.min(1, gullState.timer / 1.8);
+            const ease = p * p * (3 - 2 * p);
+            seagullGroup.position.lerpVectors(gullState.startPos, gullState.targetPos, ease);
+            seagullGroup.lookAt(gullFlyCurve.getPointAt((gullState.u + 0.02) % 1));
+            const flap = Math.sin(t * 14) * 0.58;
+            wingL.rotation.z = flap;
+            wingR.rotation.z = -flap;
+            gullHead.rotation.y *= 0.9;
+            if (p >= 1) {
+              gullState.mode = 'fly';
+              gullState.timer = 0;
+            }
+          }
+        }
+
+        if (cameraViewMode === 'gullEye') {
+          seagullGroup.updateMatrixWorld(true);
+          const eyeLocal = new THREE.Vector3(0, 0.05, 0.26);
+          const eyeWorld = eyeLocal.applyMatrix4(gullHead.matrixWorld);
+          const lookLocal = new THREE.Vector3(
+            Math.sin(gullState.eyeLookYawOffset) * 10,
+            Math.sin(gullState.eyeLookPitchOffset) * 10 - 0.8,
+            Math.cos(gullState.eyeLookYawOffset) * 10
+          );
+          const lookWorld = lookLocal.applyMatrix4(gullHead.matrixWorld);
+          camera.position.copy(eyeWorld);
+          camera.lookAt(lookWorld);
+        } else if (cameraViewMode === 'gullFollow') {
+          camState.target.lerp(seagullGroup.position, 0.14);
+          if (camState.autoOrbit && !isDragging) {
+            camState.spherical.theta += 0.0022;
+          }
+          const offset = new THREE.Vector3().setFromSpherical(camState.spherical);
+          camera.position.copy(camState.target).add(offset);
+          camera.lookAt(camState.target);
+        } else if (walkState.active) {
+          const speed = 0.085;
+          const fwdX = Math.sin(walkState.yaw);
+          const fwdZ = -Math.cos(walkState.yaw);
+          const rightX = Math.cos(walkState.yaw);
+          const rightZ = Math.sin(walkState.yaw);
+          let nx = walkState.pos.x;
+          let nz = walkState.pos.z;
+          if (walkState.keys.fwd) { nx += fwdX * speed; nz += fwdZ * speed; }
+          if (walkState.keys.back) { nx -= fwdX * speed; nz -= fwdZ * speed; }
+          if (walkState.keys.right) { nx += rightX * speed; nz += rightZ * speed; }
+          if (walkState.keys.left) { nx -= rightX * speed; nz -= rightZ * speed; }
+          const clamped = clampToWalkable(nx, nz);
+          walkState.pos.x = clamped.x;
+          walkState.pos.z = clamped.z;
+          camera.position.copy(walkState.pos);
+          const lookTarget = new THREE.Vector3(
+            walkState.pos.x + Math.sin(walkState.yaw) * Math.cos(walkState.pitch),
+            walkState.pos.y + Math.sin(walkState.pitch),
+            walkState.pos.z - Math.cos(walkState.yaw) * Math.cos(walkState.pitch)
+          );
+          camera.lookAt(lookTarget);
+        } else {
+          // Smooth camera transitions & auto-orbit
+          if (camState.transitioning) {
+            camState.target.lerp(camState.goalTarget, 0.08);
+            camState.spherical.radius += (camState.goalSpherical.radius - camState.spherical.radius) * 0.08;
+            camState.spherical.phi += (camState.goalSpherical.phi - camState.spherical.phi) * 0.08;
+            // Shortest angular path for theta
+            let dTheta = camState.goalSpherical.theta - camState.spherical.theta;
+            while (dTheta > Math.PI) dTheta -= Math.PI * 2;
+            while (dTheta < -Math.PI) dTheta += Math.PI * 2;
+            camState.spherical.theta += dTheta * 0.08;
+
+            if (camState.target.distanceTo(camState.goalTarget) < 0.03 && Math.abs(dTheta) < 0.005) {
+              camState.transitioning = false;
+            }
+          } else if (camState.autoOrbit && !isDragging) {
+            camState.spherical.theta += 0.0022;
+          }
+
+          const offset = new THREE.Vector3().setFromSpherical(camState.spherical);
+          camera.position.copy(camState.target).add(offset);
+          camera.lookAt(camState.target);
+        }
+
+        renderer.render(scene, camera);
+      }
+
+      animate();
+    })();
+  </script>
+</body>
+</html>
